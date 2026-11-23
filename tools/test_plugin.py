@@ -1165,6 +1165,105 @@ def main():
         )
         check("/client?q=aa%3Abb%3Acc%3Add%3Aee%3A01" in found, "template: a located MAC carries the Investigate link")
 
+        # ── 1.1.6 (V52, addition 11): rendered - no switch, one switch, and a MAC asked for with no switch ───────────
+        admin_ctx = {**base_ctx, "is_admin": True}
+        empty = tpl.render(query_mac="", located=None, **admin_ctx)
+        check(
+            'class="card first-run"' in empty and 'name="mac"' not in empty and "Locate" not in empty,
+            "template: with no switch the page shows the first-run card and no Locate box",
+        )
+        check(
+            empty.count("sp-add-open") == 3 and 'href="/settings/alerts"' in empty,
+            "template: an admin gets Add Switch in the header and in the first step, and the link to Settings - Alerts",
+        )
+        viewer = tpl.render(query_mac="", located=None, **base_ctx)
+        check(
+            "sp-add-open" not in viewer
+            and "Adding a switch needs an admin." in viewer
+            and 'href="/settings/alerts"' not in viewer
+            and "Settings - Alerts" in viewer,
+            "template: a viewer gets the same card with a sentence in place of the button and no link",
+        )
+        one = {
+            "id": 1,
+            "name": "core",
+            "host": "10.0.0.2",
+            "enabled": 1,
+            "vlan_indexing": "none",
+            "vlans": None,
+            "last_poll_at": None,
+            "last_error": None,
+            "ports": [],
+        }
+        listed = tpl.render(query_mac="", located=None, **{**admin_ctx, "switches": [one]})
+        check(
+            "first-run" not in listed and 'name="mac"' in listed and "Locate" in listed and "core" in listed,
+            "template: with a switch the page shows Locate and the switch, and no first-run card or rule for one",
+        )
+        check(
+            'name="mac"' in missing and "first-run" in missing and "No switches configured" not in missing,
+            "template: a MAC asked for while there is no switch still gets its answer, above the first-run card",
+        )
+
+    # ── 1.1.6 (V52, addition 11): the first-run card and the Locate box, read from the template's source ─────────────
+    import re as _re
+
+    sp_page = pathlib.Path(ROOT, "templates", "switchport", "index.html").read_text(encoding="utf-8")
+    sp_src = pathlib.Path(ROOT, "plugin.py").read_text(encoding="utf-8")
+    first = sp_page.find("{% if not switches %}\n{# v1.1.6")
+    block = sp_page[first : sp_page.find("{% endif %}", sp_page.find("</ol>", first))]
+    steps = _re.findall(r"<li>(.*?)</li>", block, _re.S)
+    step_count = len(steps)
+    steps += [""] * 3  # a page with fewer steps fails the checks below one by one; it does not stop the run
+    check(
+        first > 0 and '<div class="card first-run">' in block and "<h3>Getting started</h3>" in block,
+        "index.html: with no switch the page shows one first-run card headed Getting started",
+    )
+    check(
+        step_count == 3
+        and 'class="btn btn-sm btn-primary sp-add-open">{{ icon("plus") }} Add Switch</button>' in steps[0]
+        and "{% if is_admin %}" in steps[0]
+        and '"-v2c"' in sp_src,
+        f"index.html: the card has three steps and the first carries the Add Switch button, for an admin (got {step_count})",
+    )
+    check(
+        "over SNMP every 10 minutes" in steps[1] and 'register_periodic(PLUGIN_ID, "poll", _tick, 10)' in sp_src,
+        "index.html: the second step's 10 minutes is the interval register() gives the poll",
+    )
+    check(
+        '<a href="/settings/alerts">Settings - Alerts</a>' in steps[2]
+        and '"Switch Port: device moved"' in steps[2]
+        and 'label="Switch Port: device moved"' in sp_src,
+        "index.html: the third step links Settings - Alerts and names the alert by the label register() gives it",
+    )
+    check(
+        '{% if switches or query_mac %}\n<div class="card">\n    <form method="GET"' in sp_page
+        and "No switches configured yet" not in sp_page,
+        "index.html: Locate is drawn when there is a switch or a MAC was asked for, and the one-line empty card is gone",
+    )
+    check(
+        "document.querySelectorAll('.sp-add-open')" in sp_page
+        and 'id="sp-add-btn" class="btn btn-primary sp-add-open"' in sp_page
+        and "getElementById('sp-add-btn')" not in sp_page,
+        "index.html: the header's Add Switch button and the first step's open the same dialog",
+    )
+    labels = []
+    for body in _re.findall(r"<button\b[^>]*>(.*?)</button>", sp_page, _re.S):
+        text = _re.sub(r"\{\{.*?\}\}|\{%.*?%\}|<[^>]+>", " ", body, flags=_re.S)
+        labels.extend(w for w in text.split() if w[:1].isalpha())
+    check(
+        labels and all(w[:1].isupper() for w in labels) and "{{ 'Pause' if s.enabled else 'Enable' }}" in sp_page,
+        f"index.html: every button's words are Title Case (got {sorted(set(labels))})",
+    )
+    check(
+        _re.search(r"\sstyle\s*=", sp_page) is None
+        and sp_page.count("<script") == sp_page.count('<script nonce="{{ csp_nonce }}">')
+        and "{% block content_class %}" not in sp_page
+        and "back-link" not in sp_page
+        and sp_src.count("render_template(") == 1,
+        "index.html: no inline style, every script has its nonce, and the plugin's one page is no detail page (no back link)",
+    )
+
     if failures:
         print(f"\n{len(failures)} check(s) failed")
         return 1
