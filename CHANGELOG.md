@@ -1,5 +1,9 @@
 # Switch Port Locator Plugin — Changelog
 
+## [1.1.7] - 2026-12-05
+
+The manifest now says the plugin works whichever store Kea keeps its leases and reservations in (`"kea_stores": ["sql", "api"]`). The plugin never read Kea's database itself, so this only states what was already true, and Jen 7.3.0 shows no warning chip on it. There is no code change, `requires_jen` (5.68.0) and `plugin_api` (3) are unchanged, and there is no migration.
+
 ## [1.1.6] - 2026-11-22
 
 Page polish from the look over the pages of Jen 7.2.0-beta.5. Nothing a poll does, stores or sends changes. `requires_jen` (5.68.0) and `plugin_api` (3) are unchanged, and there is no migration.

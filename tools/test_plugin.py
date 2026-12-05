@@ -1264,6 +1264,17 @@ def main():
         "index.html: no inline style, every script has its nonce, and the plugin's one page is no detail page (no back link)",
     )
 
+    _root = pathlib.Path(__file__).resolve().parent.parent
+    _src = (_root / "plugin.py").read_text(encoding="utf-8")
+    check(
+        not any(w in _src for w in ("lease4", "FROM hosts", "get_kea_db", "ACTIVE_LEASE4")),
+        "plugin source reads none of Kea's tables (no lease4, FROM hosts, get_kea_db, ACTIVE_LEASE4)",
+    )
+    import json as _json
+
+    _man = _json.loads((_root / "manifest.json").read_text(encoding="utf-8"))
+    check(_man.get("kea_stores") == ["sql", "api"], 'manifest: "kea_stores" is ["sql", "api"]')
+
     if failures:
         print(f"\n{len(failures)} check(s) failed")
         return 1
